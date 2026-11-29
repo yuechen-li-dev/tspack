@@ -40,6 +40,7 @@ type CheckJSONDiagnosticLike struct {
 type ExplainReachability struct {
 	Target string   `json:"target"`
 	Path   []string `json:"path"`
+	target *graph.TargetNode
 }
 
 type ExplainBoundaryRule struct {
@@ -105,7 +106,7 @@ func findReachability(root string, g *graph.WorkspaceGraph, absFile string) []Ex
 		for _, t := range p.AllTargets() {
 			entry := filepath.Clean(filepath.Join(root, pkgRoot, t.Entry))
 			if path, ok := firstPathTo(entry, absFile); ok {
-				out = append(out, ExplainReachability{Target: t.Name, Path: relPathList(root, path)})
+				out = append(out, ExplainReachability{Target: t.Name, Path: relPathList(root, path), target: t})
 			}
 		}
 	}
@@ -313,11 +314,8 @@ func explainExternal(g *graph.WorkspaceGraph, absFile string, imp importscan.Imp
 	}
 	item.Decision = "allowed"
 	for _, r := range reach {
-		p, t := targetByName(g, r.Target)
-		if p == nil || t == nil {
-			continue
-		}
-		td := decideForTarget(p, t, absFile, imp.Package, transitiveMatches)
+		target := r.target
+		td := decideForTarget(target.Package, target, absFile, imp, transitiveMatches)
 		item.Targets = append(item.Targets, td)
 		item.Reasons = append(item.Reasons, td.Reasons...)
 		if td.Decision == "denied" {
@@ -349,8 +347,9 @@ func explainTypeExternal(g *graph.WorkspaceGraph, absFile string, item ExplainIm
 	return item
 }
 
-func decideForTarget(p *graph.PackageNode, t *graph.TargetNode, absFile string, pkg string, transitiveMatches []boundary.TransitiveRuleMatch) ExplainTargetDecision {
+func decideForTarget(p *graph.PackageNode, t *graph.TargetNode, absFile string, imp importscan.Import, transitiveMatches []boundary.TransitiveRuleMatch) ExplainTargetDecision {
 	res := ExplainTargetDecision{Target: t.Name, Decision: "allowed"}
+	pkg := imp.Package
 	if boundary.IsTool(p, pkg) {
 		res.Decision = "denied"
 		res.Diagnostic = "TSPACK_BOUNDARY_TOOL_RUNTIME_IMPORT"
@@ -379,6 +378,16 @@ func decideForTarget(p *graph.PackageNode, t *graph.TargetNode, absFile string, 
 		res.Decision = "denied"
 		res.Diagnostic = "TSPACK_BOUNDARY_ALLOW_ONLY_VIOLATION"
 		res.Reasons = append(res.Reasons, boundary.TransitiveAllowOnlyReason(transitiveMatches, pkg))
+		return res
+	}
+	if boundary.CompilerProvidesImport(t, imp.Specifier) {
+		if boundary.ExplicitAllowViolation(p, absFile, pkg, transitiveMatches, true) {
+			res.Decision = "denied"
+			res.Diagnostic = "TSPACK_BOUNDARY_EXPLICIT_ALLOW_VIOLATION"
+			res.Reasons = append(res.Reasons, "import not present in explicit allow list")
+			return res
+		}
+		res.Reasons = append(res.Reasons, "module provided by the Copeland compiler for target "+t.Name)
 		return res
 	}
 	if t.AllowsExternalPackageName(pkg) {
@@ -444,15 +453,6 @@ func ruleAllowOnlyReasonAny(g *graph.WorkspaceGraph, absFile string, pkg string)
 		}
 	}
 	return "not listed in allowOnly boundary"
-}
-
-func targetByName(g *graph.WorkspaceGraph, name string) (*graph.PackageNode, *graph.TargetNode) {
-	for _, p := range g.AllPackages() {
-		if t, ok := p.Target(name); ok {
-			return p, t
-		}
-	}
-	return nil, nil
 }
 
 func relPathList(root string, paths []string) []string {

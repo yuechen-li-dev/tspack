@@ -47,3 +47,16 @@ lifecycle fields, and duplicate IDs; it records the artifact SHA-256 in
 `browser-materialization.json` and emits `attachment-plan-loader.js`. The
 loader registers plans automatically after the browser entry starts. TSPack
 never selects an adapter, infers a host, or reconstructs payload facts.
+
+## Compiler-provided Copeland modules
+
+Copeland targets can use an updated compiler's `copeland:web` module for
+logging, timers and UUIDs. TSPack recognizes this exact specifier when the
+target selects `tscl`, including when it inherits that compiler from the
+package. The compiler resolves the named exports. No npm dependency, lock
+entry or package materialization is required. `tspack check --explain`
+shows which targets receive the module from their compiler.
+
+Explicit import boundary rules still apply. Other compiler targets and other
+specifiers, including `copeland:sys`, go through the ordinary dependency
+checks.

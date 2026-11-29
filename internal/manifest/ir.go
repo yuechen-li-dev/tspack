@@ -471,6 +471,18 @@ type Target struct {
 	Optional          bool                  `json:"optional,omitempty"`
 }
 
+// TargetCompiler returns the compiler selected for a target, including defaults
+// when called with manifest IR that has not been normalized yet.
+func TargetCompiler(pkg Package, target Target) string {
+	if target.Compiler != "" {
+		return target.Compiler
+	}
+	if pkg.Compiler != "" {
+		return pkg.Compiler
+	}
+	return "tsc"
+}
+
 // TargetArtifact declares one stable member of a build target's output set.
 // Name is target-local identity; Path is the package-relative materialization.
 type TargetArtifact struct {
@@ -868,11 +880,8 @@ func Validate(file string, ir *ManifestIR) []diag.Diagnostic { /* shortened? */
 		seenExport := map[string]struct{}{}
 		for ti, t := range p.Targets {
 			tp := fmt.Sprintf("%s.targets[%d]", pp, ti)
-			compiler := t.Compiler
-			if compiler == "" {
-				compiler = p.Compiler
-				p.Targets[ti].Compiler = compiler
-			}
+			compiler := TargetCompiler(*p, t)
+			p.Targets[ti].Compiler = compiler
 			if compiler != "tsc" && compiler != "tscl" && compiler != "scriptc" && compiler != "perry" && compiler != "rollup" && compiler != "vite" {
 				add("TSPACK_MANIFEST_INVALID_COMPILER", tp+".compiler must be tsc, tscl, scriptc, perry, rollup, or vite")
 			}

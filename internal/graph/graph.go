@@ -90,6 +90,7 @@ type BuiltArtifactFixtureNode struct {
 type TargetNode struct {
 	Package          *PackageNode
 	Name             string
+	Compiler         string
 	Export           string
 	Entry            string
 	Runtime          string
@@ -174,7 +175,17 @@ func Build(ir *manifest.ManifestIR) (*WorkspaceGraph, []diag.Diagnostic) {
 			if dup {
 				continue
 			}
-			tn := &TargetNode{Package: pn, Name: t.Name, Export: t.Export, Entry: t.Entry, Runtime: t.Runtime, Types: t.Types, ArtifactKind: t.Artifact, Optional: t.Optional}
+			tn := &TargetNode{
+				Package:      pn,
+				Name:         t.Name,
+				Compiler:     manifest.TargetCompiler(p, t),
+				Export:       t.Export,
+				Entry:        t.Entry,
+				Runtime:      t.Runtime,
+				Types:        t.Types,
+				ArtifactKind: t.Artifact,
+				Optional:     t.Optional,
+			}
 			pn.TargetsByName[t.Name] = tn
 			pn.TargetsByExport[t.Export] = tn
 			pn.Targets = append(pn.Targets, tn)

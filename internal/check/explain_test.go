@@ -3,6 +3,8 @@ package check
 import (
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/yuechen-li-dev/tspack/internal/graph"
@@ -218,4 +220,108 @@ func TestExplainTypeBoundaryDecision(t *testing.T) {
 		t.Fatalf("type import metadata = %#v", imp)
 	}
 	assertDecision(t, imp, "denied", "TSPACK_BOUNDARY_TYPE_EXPLICIT_DENY")
+}
+
+func TestCopelandHostImportFollowsCompilerSelection(t *testing.T) {
+	root := t.TempDir()
+	entry := filepath.Join("src", "Main.ts")
+	writeFile(t, filepath.Join(root, "copeland", entry), `import "./Host";`)
+	writeFile(t, filepath.Join(root, "copeland", "src", "Host.ts"), `
+import { log } from "copeland:web";
+import { env } from "copeland:sys";
+import { other } from "copeland:web/extra";
+`)
+	writeFile(t, filepath.Join(root, "legacy", entry), `import { log } from "copeland:web";`)
+	g, graphDiagnostics := graph.Build(&manifest.ManifestIR{
+		Workspace: manifest.Workspace{Name: "mixed"},
+		Packages: []manifest.Package{
+			{
+				Name: "a-legacy",
+				Root: "legacy",
+				Kind: "app",
+				Targets: []manifest.Target{
+					{Name: "node", Export: ".", Entry: "src/Main.ts", Runtime: "dist/main.js"},
+				},
+			},
+			{
+				Name:     "b-copeland",
+				Root:     "copeland",
+				Kind:     "app",
+				Compiler: "tscl",
+				Targets: []manifest.Target{
+					{Name: "node", Export: ".", Entry: "src/Main.ts", Runtime: "dist/main.js"},
+					{Name: "plain", Compiler: "tsc", Export: "./plain", Entry: "src/Main.ts", Runtime: "dist/plain.js"},
+				},
+			},
+		},
+	})
+	if len(graphDiagnostics) != 0 {
+		t.Fatalf("graph diagnostics = %#v", graphDiagnostics)
+	}
+
+	diagnostics := CheckRuntimeBoundaries(CheckOptions{RootDir: root, Graph: g}).Diagnostics
+	var deniedImports []string
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code != "TSPACK_BOUNDARY_UNDECLARED_IMPORT" {
+			t.Fatalf("unexpected diagnostic %#v", diagnostic)
+		}
+		relative, err := filepath.Rel(root, diagnostic.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deniedImports = append(deniedImports, filepath.ToSlash(relative)+" "+strings.Join(diagnostic.Details[:3], " "))
+	}
+	sort.Strings(deniedImports)
+	wantDenied := []string{
+		"copeland/src/Host.ts target=node package=copeland:sys import=copeland:sys",
+		"copeland/src/Host.ts target=node package=copeland:web import=copeland:web/extra",
+		"copeland/src/Host.ts target=plain package=copeland:sys import=copeland:sys",
+		"copeland/src/Host.ts target=plain package=copeland:web import=copeland:web",
+		"copeland/src/Host.ts target=plain package=copeland:web import=copeland:web/extra",
+		"legacy/src/Main.ts target=node package=copeland:web import=copeland:web",
+	}
+	if !equalStrings(deniedImports, wantDenied) {
+		t.Fatalf("denied imports = %#v, want %#v", deniedImports, wantDenied)
+	}
+
+	explanation := Explain(ExplainOptions{RootDir: root, Graph: g, File: "copeland/src/Host.ts"})
+	host := importsBySpecifier(explanation.Imports)["copeland:web"]
+	if len(host.Targets) != 2 ||
+		host.Targets[0].Target != "node" || host.Targets[0].Decision != "allowed" ||
+		host.Targets[1].Target != "plain" || host.Targets[1].Diagnostic != "TSPACK_BOUNDARY_UNDECLARED_IMPORT" {
+		t.Fatalf("compiler-provided import explanation = %#v", host)
+	}
+}
+
+func TestExplicitBoundariesStillApplyToCompilerProvidedImports(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rule manifest.BoundaryRule
+		code string
+	}{
+		{
+			name: "deny",
+			rule: manifest.BoundaryRule{From: "src/index.ts", DenyDeps: []string{"copeland:web"}},
+			code: "TSPACK_BOUNDARY_EXPLICIT_DENY",
+		},
+		{
+			name: "transitive allow list",
+			rule: manifest.BoundaryRule{TransitiveFrom: "src/index.ts", AllowDeps: []string{"another"}},
+			code: "TSPACK_BOUNDARY_EXPLICIT_ALLOW_VIOLATION",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, "src", "index.ts"), `import { log } from "copeland:web";`)
+			g := explainTestGraph(t, []manifest.BoundaryRule{tc.rule})
+			g.AllPackages()[0].AllTargets()[0].Compiler = "tscl"
+
+			diagnostics := CheckRuntimeBoundaries(CheckOptions{RootDir: root, Graph: g}).Diagnostics
+			if len(diagnostics) != 1 || diagnostics[0].Code != tc.code {
+				t.Fatalf("expected only %s, got %#v", tc.code, diagnostics)
+			}
+			explanation := Explain(ExplainOptions{RootDir: root, Graph: g, File: "src/index.ts"})
+			assertDecision(t, importsBySpecifier(explanation.Imports)["copeland:web"], "denied", tc.code)
+		})
+	}
 }

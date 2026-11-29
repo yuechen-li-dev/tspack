@@ -131,6 +131,12 @@ func checkTargetTypeBoundaries(root string, p *graph.PackageNode, t *graph.Targe
 	return out
 }
 
+// CompilerProvidesImport reports source modules whose runtime realization is
+// owned by a particular compiler rather than by an installed dependency.
+func CompilerProvidesImport(target *graph.TargetNode, specifier string) bool {
+	return target.Compiler == "tscl" && specifier == "copeland:web"
+}
+
 func validateExternal(root string, t *graph.TargetNode, p *graph.PackageNode, file, pkg string, path []string, spec string, transitiveMatches []TransitiveRuleMatch) []diag.Diagnostic {
 	var out []diag.Diagnostic
 	detail := []string{"target=" + t.Name, "package=" + pkg, "import=" + spec, "path=" + strings.Join(path, " -> ")}
@@ -164,10 +170,15 @@ func validateExternal(root string, t *graph.TargetNode, p *graph.PackageNode, fi
 	if !deniedByExplicitRule {
 		out = append(out, allowOnlyViolations(root, t, p, file, pkg, path, spec, transitiveMatches)...)
 	}
-	if AllowViolation(p, file, pkg, t.AllowsExternalPackageName(pkg)) || transitiveAllowViolation(transitiveMatches, pkg, t.AllowsExternalPackageName(pkg)) {
+	compilerProvidesImport := CompilerProvidesImport(t, spec)
+	targetDeclaresPackage := t.AllowsExternalPackageName(pkg)
+	if ExplicitAllowViolation(p, file, pkg, transitiveMatches, compilerProvidesImport || targetDeclaresPackage) {
 		out = append(out, diag.Diagnostic{Code: "TSPACK_BOUNDARY_EXPLICIT_ALLOW_VIOLATION", Severity: diag.SeverityError, Message: "import not present in explicit allow list", File: file, Details: detail})
 	}
-	if t.AllowsExternalPackageName(pkg) {
+	if compilerProvidesImport {
+		return out
+	}
+	if targetDeclaresPackage {
 		for _, d := range t.RuntimeDeps {
 			if d.MatchesExternalPackageName(pkg) && d.Kind == graph.DependencyKindType {
 				out = append(out, diag.Diagnostic{Code: "TSPACK_BOUNDARY_TYPE_ONLY_RUNTIME_IMPORT", Severity: diag.SeverityError, Message: "type-only dependency imported at runtime", File: file, Details: detail})
@@ -599,6 +610,10 @@ func ruleDeniesTypePackage(rule manifest.BoundaryRule, pkg string) bool {
 		}
 	}
 	return false
+}
+
+func ExplicitAllowViolation(p *graph.PackageNode, file, pkg string, matches []TransitiveRuleMatch, targetAllows bool) bool {
+	return AllowViolation(p, file, pkg, targetAllows) || transitiveAllowViolation(matches, pkg, targetAllows)
 }
 
 func AllowViolation(p *graph.PackageNode, file, pkg string, targetAllows bool) bool {
