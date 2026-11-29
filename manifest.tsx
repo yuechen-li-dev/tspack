@@ -2,13 +2,13 @@
 import {
 	Audit,
 	Branch,
-	Build,
 	Check,
 	CompatFiles,
 	JsonFile,
 	Manual,
 	Package,
 	Parallel,
+	Plain,
 	Process,
 	PullRequest,
 	Push,
@@ -16,7 +16,6 @@ import {
 	Security,
 	Sequence,
 	Sync,
-	Test,
 	TsConfig,
 	Tools,
 	UpdatePolicy,
@@ -33,12 +32,12 @@ import {
 
 const deps = defineDeps({
 	manifestFrontendTypescript: tool(npm("typescript", "^5.9.0"), { key: "typescript" }),
-	manifestFrontendVitest: tool(npm("vitest", "^3.2.6"), { key: "vitest" }),
+	manifestFrontendVitest: tool(npm("vitest", "^4.1.12"), { key: "vitest" }),
 	manifestFrontendPlaywright: tool(npm("playwright", "^1.54.0"), { key: "playwright" }),
-	manifestFrontendVite: tool(npm("vite", "^7.3.6"), { key: "vite" }),
+	manifestFrontendVite: tool(npm("vite", "^7.3.7"), { key: "vite" }),
 	biome: tool(npm("@biomejs/biome", "^2.5.1"), { key: "@biomejs/biome" }),
 	vscodeTypescript: tool(npm("typescript", "^5.9.0"), { key: "vscode-typescript" }),
-	vscodeVitest: tool(npm("vitest", "^3.2.6"), { key: "vscode-vitest" }),
+	vscodeVitest: tool(npm("vitest", "^4.1.12"), { key: "vscode-vitest" }),
 	vscodeNodeTypes: tool(npm("@types/node", "^22.10.2"), { key: "@types/node" }),
 	vscodeApiTypes: tool(npm("@types/vscode", "^1.92.0"), { key: "@types/vscode" }),
 });
@@ -95,35 +94,77 @@ export default define(
 					flow: Sequence(
 						Sync(),
 						Check(),
-						Test(),
-						Build(),
-						Audit(),
+						Process("Install manifest frontend dependencies", {
+							command: ["npm", "--prefix", "manifest-frontend", "install", "--no-package-lock"],
+							cwd: "workspace",
+							capabilities: ["process", "network", "workspaceRead", "workspaceWrite"],
+						}),
+						Process("Build manifest frontend", {
+							command: ["npm", "--prefix", "manifest-frontend", "run", "build"],
+							cwd: "workspace",
+							capabilities: ["process", "workspaceRead", "workspaceWrite"],
+						}),
 						Parallel(
 							Branch(
-								"workflow-tests",
-								Process("Go workflow tests", {
-									command: ["go", "test", "./internal/workflow", "./internal/manifest"],
+								"go",
+								Process("Go CLI and library tests", {
+									command: ["go", "test", "./cmd/...", "./internal/...", "./tools/..."],
 									cwd: "workspace",
 									capabilities: ["process", "workspaceRead", "workspaceWrite"],
 								}),
 							),
 							Branch(
-								"manifest-frontend-tests",
-								Process("Manifest workflow tests", {
-									command: [
-										"npm",
-										"--prefix",
-										"manifest-frontend",
-										"test",
-										"--",
-										"--run",
-										"src/index.test.ts",
-									],
-									cwd: "workspace",
-									capabilities: ["process", "workspaceRead", "workspaceWrite"],
-								}),
+								"manifest-frontend",
+								Sequence(
+									Process("Install Playwright Chromium", {
+										command: [
+											"npm",
+											"--prefix",
+											"manifest-frontend",
+											"exec",
+											"--",
+											"playwright",
+											"install",
+											"chromium",
+										],
+										cwd: "workspace",
+										capabilities: ["process", "network", "workspaceRead", "workspaceWrite"],
+									}),
+									Process("Manifest frontend tests", {
+										command: ["npm", "--prefix", "manifest-frontend", "test", "--", "--maxWorkers", "2"],
+										cwd: "workspace",
+										capabilities: ["process", "network", "workspaceRead", "workspaceWrite"],
+									}),
+									Process("Node browser runtime tests", {
+										command: [
+											"node",
+											"--test",
+											"tools/browser-scenario-assertions.test.mjs",
+											"internal/integrations/browser/runtime/browser-v1/runtime.test.mjs",
+										],
+										cwd: "workspace",
+										env: [{ name: "NODE_PATH", value: Plain("manifest-frontend/node_modules") }],
+										capabilities: ["process", "network", "environment", "workspaceRead"],
+									}),
+								),
+							),
+							Branch(
+								"vscode-extension",
+								Sequence(
+									Process("Install VS Code extension dependencies", {
+										command: ["npm", "--prefix", "extensions/tspack-vscode", "ci"],
+										cwd: "workspace",
+										capabilities: ["process", "network", "workspaceRead", "workspaceWrite"],
+									}),
+									Process("VS Code extension tests", {
+										command: ["npm", "--prefix", "extensions/tspack-vscode", "test"],
+										cwd: "workspace",
+										capabilities: ["process", "workspaceRead", "workspaceWrite"],
+									}),
+								),
 							),
 						),
+						Audit(),
 					),
 				}),
 			]}

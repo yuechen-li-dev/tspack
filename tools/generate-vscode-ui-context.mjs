@@ -19,7 +19,7 @@ const extensionPath = path.join(
   'uiContextBundle.ts',
 );
 
-const canonical = fs.readFileSync(canonicalPath, 'utf8');
+const canonical = fs.readFileSync(canonicalPath, 'utf8').replaceAll('\r\n', '\n');
 const semanticStart = canonical.indexOf('export type UIContextBundleDiagnostic');
 if (semanticStart < 0) {
   throw new Error('canonical UI context bundle semantic start was not found');
@@ -47,7 +47,7 @@ import {
 const generated = `${prefix}${canonical.slice(semanticStart)}`;
 const checkOnly = process.argv.includes('--check');
 if (checkOnly) {
-  const existing = fs.readFileSync(extensionPath, 'utf8');
+  const existing = fs.readFileSync(extensionPath, 'utf8').replaceAll('\r\n', '\n');
   if (existing !== generated) {
     process.stderr.write(
       'VS Code UI context bundle is stale; run node tools/generate-vscode-ui-context.mjs\n',
