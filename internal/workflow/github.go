@@ -11,7 +11,7 @@ import (
 
 const (
 	GitHubNodeVersion   = "24"
-	GitHubTSPackVersion = "v0.1.13-m80g.1"
+	GitHubTSPackVersion = "v0.1.15"
 	GitHubSetupAction   = "yuechen-li-dev/tspack/.github/actions/setup-tspack@" + GitHubTSPackVersion
 )
 
