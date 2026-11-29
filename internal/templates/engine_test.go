@@ -664,8 +664,8 @@ render = true
 		tmpl, _ := LoadLocal(root)
 		values, _ := tmpl.ResolveValues(map[string]string{"projectName": "demo"})
 		_, err := tmpl.Plan(PlanOptions{Destination: t.TempDir(), Values: values})
-		if err == nil || !strings.Contains(err.Error(), "TSPACK_TEMPLATE_PATH_INVALID") {
-			t.Fatalf("expected path diagnostic, got %v", err)
+		if err == nil || !strings.HasPrefix(err.Error(), "TSPACK_TEMPLATE_CONCEPT_PATH_INVALID:") {
+			t.Fatalf("expected concept path diagnostic, got %v", err)
 		}
 	})
 

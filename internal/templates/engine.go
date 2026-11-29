@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -484,10 +485,10 @@ func render(input string, values map[string]string) (string, error) {
 }
 
 func validateTemplatePath(value string) error {
-	if value == "" || filepath.IsAbs(value) || strings.Contains(value, "\\") {
+	if value == "" || path.IsAbs(value) || strings.Contains(value, "\\") {
 		return errors.New("invalid path")
 	}
-	clean := filepath.Clean(value)
+	clean := path.Clean(value)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
 		return errors.New("invalid path")
 	}
