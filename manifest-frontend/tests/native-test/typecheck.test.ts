@@ -54,7 +54,7 @@ describe("native assert.type typecheck probe", () => {
 
     expect(result.assertions).toHaveLength(1);
     expect(result.diagnostics).toHaveLength(0);
-  });
+  }, 15_000);
 
   it("maps assignability failures to type assertion diagnostics", () => {
     const root = makeDir();

@@ -1,14 +1,14 @@
 package cli
 
 import (
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/yuechen-li-dev/tspack/internal/cli/clitest"
 )
 
 func TestNpmCommandDelegatesArgsAndRootWithoutTspackWrites(t *testing.T) {
@@ -59,7 +59,7 @@ func TestNpmCommandExecPreservesDoubleDashArgs(t *testing.T) {
 	}
 }
 
-func TestNpmCommandPreservesExitCode(t *testing.T) {
+func TestNpmProcessPreservesExitCode(t *testing.T) {
 	skipPosixFakeNpmTestOnWindows(t)
 	repo := repoRoot(t)
 	bin := buildTspackBinary(t, repo)
@@ -68,14 +68,10 @@ func TestNpmCommandPreservesExitCode(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "npm-record.txt")
 	writeFakeNpmForCLI(t, filepath.Join(binDir, fakeNpmExecutableName()), record, 9)
 
-	env := append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	out, err := runTspackWithEnv(bin, env, "npm", "ci", "--root", root)
-	if err == nil {
-		t.Fatalf("tspack npm unexpectedly succeeded:\n%s", out)
-	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 9 {
-		t.Fatalf("exit code = %v, want 9; output:\n%s", err, out)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	result := clitest.RunProcess(t, bin, "npm", "ci", "--root", root)
+	if result.ExitCode != 9 {
+		t.Fatalf("exit code = %d, want 9\nstdout: %s\nstderr: %s", result.ExitCode, result.Stdout, result.Stderr)
 	}
 }
 
